@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Interactive Black-Scholes option pricer with live Greeks, a spot-profile chart and a Monte Carlo cross-check.">
+<title>Black–Scholes Workbench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500&display=swap">
+<style>
+/* Layout: instrument panel — controls rail left, chart + greeks right; stacks on phones */
+:root {
+  --bg: #f3f5f7;
+  --panel: #ffffff;
+  --ink: #16202b;
+  --muted: #5b6a79;
+  --rule: #d9e0e7;
+  --grid: #e8edf2;
+  --call: #1d5fd1;
+  --put: #b8491a;
+  --ghost: #9aa9b8;
+  --ok: #1d8a57;
+  --font-display: "Newsreader", Georgia, serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f151c; --panel: #16202a; --ink: #e4ebf2; --muted: #8e9dac;
+    --rule: #26333f; --grid: #1e2934; --call: #6da0ff; --put: #f08a52;
+    --ghost: #5d6d7d; --ok: #4cc58c; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f151c; --panel: #16202a; --ink: #e4ebf2; --muted: #8e9dac;
+  --rule: #26333f; --grid: #1e2934; --call: #6da0ff; --put: #f08a52;
+  --ghost: #5d6d7d; --ok: #4cc58c; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-inline: 16px; padding-block: 28px 40px; display: grid; gap: 20px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
+h1 { font-family: var(--font-display); font-weight: 500; font-size: 30px; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { color: var(--muted); margin: 2px 0 0; max-width: 62ch; }
+.formula { font-family: var(--font-data); font-size: 12px; color: var(--muted); }
+.grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 820px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 18px; }
+.label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+
+/* controls */
+.controls { display: grid; gap: 16px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+.seg button { font: inherit; font-weight: 600; padding: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); }
+.seg button:focus-visible, .modes button:focus-visible, .btn:focus-visible { outline: 2px solid var(--call); outline-offset: 2px; }
+.ctl { display: grid; gap: 4px; }
+.ctl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ctl-head label { font-weight: 500; }
+.ctl-head label i { font-family: var(--font-display); font-size: 16px; margin-right: 6px; }
+.ctl-head output { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: 13px; }
+input[type=range] { width: 100%; accent-color: var(--ink); margin: 0; }
+.limits { display: flex; justify-content: space-between; font-family: var(--font-data); font-size: 10.5px; color: var(--muted); }
+
+/* price headline */
+.price-row { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: flex-end; justify-content: space-between; }
+.price { font-family: var(--font-data); font-size: 34px; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.price small { font-size: 13px; color: var(--muted); margin-left: 8px; }
+.side { display: grid; gap: 2px; font-family: var(--font-data); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.side b { color: var(--ink); font-weight: 500; }
+
+.modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.modes button { font: 500 12px var(--font-data); padding: 5px 10px; border: 1px solid var(--rule); border-radius: 3px; background: transparent; color: var(--muted); cursor: pointer; }
+.modes button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); }
+.chart-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; max-width: 100%; margin-top: 12px; }
+@media (max-width: 500px) { .chart-wrap { aspect-ratio: 4 / 3.4; } }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--c); margin-right: 6px; vertical-align: middle; }
+.legend .dash::before { border-top-style: dashed; }
+
+/* greeks */
+.greeks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--rule); margin-top: 16px; }
+@media (max-width: 560px) { .greeks { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.g { padding: 12px 10px 4px 0; display: grid; gap: 2px; }
+.g .sym { font-family: var(--font-display); font-size: 18px; line-height: 1; }
+.g .val { font-family: var(--font-data); font-size: 16px; font-variant-numeric: tabular-nums; }
+.g .unit { font-size: 11px; color: var(--muted); }
+
+/* monte carlo */
+.mc { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.btn { font: 600 13px var(--font-body); padding: 8px 14px; border-radius: 4px; border: 1px solid var(--ink); background: var(--ink); color: var(--panel); cursor: pointer; }
+.btn:disabled { opacity: 0.6; cursor: progress; }
+.mc-out { font-family: var(--font-data); font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--muted); min-width: 0; }
+.mc-out b { color: var(--ink); font-weight: 500; }
+.pill { display: inline-block; font: 600 11px var(--font-body); letter-spacing: 0.04em; padding: 1px 7px; border-radius: 99px; border: 1px solid currentColor; color: var(--ok); margin-left: 6px; }
+.pill.warn { color: var(--put); }
+.note { color: var(--muted); font-size: 12px; margin: 0; }
+</style>
+<style>body { margin: 0; }</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Black–Scholes Workbench</h1>
+      <p class="sub">European option pricing with continuous dividend yield. Drag the parameters; price, Greeks and the curve recompute analytically on every input.</p>
+    </div>
+    <div class="formula">d₁ = [ln(S/K) + (r − q + ½σ²)T] / σ√T</div>
+  </header>
+
+  <div class="grid">
+    <section class="panel controls" aria-label="Parameters">
+      <div class="seg" role="group" aria-label="Option type">
+        <button id="btn-call" aria-pressed="true">Call</button>
+        <button id="btn-put" aria-pressed="false">Put</button>
+      </div>
+      <div id="sliders" class="controls"></div>
+      <p class="note">Theta per calendar day, vega per vol point, rho per 1% rate.</p>
+    </section>
+
+    <section class="panel" aria-label="Results">
+      <div class="price-row">
+        <div>
+          <div class="label" id="price-label">Call value</div>
+          <div class="price"><span id="price">—</span><small id="moneyness"></small></div>
+        </div>
+        <div class="side">
+          <div>d₁ <b id="d1">—</b> · d₂ <b id="d2">—</b></div>
+          <div>Intrinsic <b id="intr">—</b> · Time value <b id="tv">—</b></div>
+          <div>Parity C − P − (Se⁻ᵠᵀ − Ke⁻ʳᵀ) <b id="parity">—</b></div>
+        </div>
+      </div>
+
+      <div class="greeks" id="greeks"></div>
+
+      <div style="margin-top:18px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center;">
+        <div class="label">Profile across spot</div>
+        <div class="modes" role="group" aria-label="Chart metric" id="modes"></div>
+      </div>
+      <div class="chart-wrap"><canvas id="chart" aria-label="Chart of option metric against spot price"></canvas></div>
+      <div class="legend" id="legend"></div>
+    </section>
+  </div>
+
+  <section class="panel mc" aria-label="Monte Carlo check">
+    <button class="btn" id="mc-run">Run Monte Carlo check</button>
+    <div class="mc-out" id="mc-out">200,000 antithetic GBM paths priced against the closed form. Standard error and a 95% interval are reported.</div>
+  </section>
+</div>
+
+<script>
+(() => {
+  // ---------- math ----------
+  // erf via Abramowitz & Stegun 7.1.26 refined (|err| < 1.5e-7)
+  function erf(x) {
+    const s = Math.sign(x); x = Math.abs(x);
+    const t = 1 / (1 + 0.3275911 * x);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return s * y;
+  }
+  const N = x => 0.5 * (1 + erf(x / Math.SQRT2));
+  const n = x => Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+
+  function bs(S, K, T, r, q, v, isCall) {
+    const sT = Math.sqrt(T), vsT = v * sT;
+    const d1 = (Math.log(S / K) + (r - q + 0.5 * v * v) * T) / vsT;
+    const d2 = d1 - vsT;
+    const dq = Math.exp(-q * T), dr = Math.exp(-r * T);
+    const call = S * dq * N(d1) - K * dr * N(d2);
+    const put = K * dr * N(-d2) - S * dq * N(-d1);
+    const gamma = dq * n(d1) / (S * vsT);
+    const vega = S * dq * n(d1) * sT / 100;
+    const thetaBase = -S * dq * n(d1) * v / (2 * sT);
+    let delta, theta, rho;
+    if (isCall) {
+      delta = dq * N(d1);
+      theta = (thetaBase - r * K * dr * N(d2) + q * S * dq * N(d1)) / 365;
+      rho = K * T * dr * N(d2) / 100;
+    } else {
+      delta = -dq * N(-d1);
+      theta = (thetaBase + r * K * dr * N(-d2) - q * S * dq * N(-d1)) / 365;
+      rho = -K * T * dr * N(-d2) / 100;
+    }
+    return { d1, d2, call, put, price: isCall ? call : put, delta, gamma, vega, theta, rho };
+  }
+
+  // ---------- state ----------
+  const P = { S: 100, K: 105, days: 90, vol: 25, r: 4.5, q: 1.0 };
+  let isCall = true, mode = "value";
+  const params = [
+    { key: "S", sym: "S", name: "Spot", min: 40, max: 160, step: 0.5, fmt: v => v.toFixed(2) },
+    { key: "K", sym: "K", name: "Strike", min: 40, max: 160, step: 0.5, fmt: v => v.toFixed(2) },
+    { key: "days", sym: "T", name: "Expiry", min: 1, max: 730, step: 1, fmt: v => `${v}d · ${(v / 365).toFixed(3)}y` },
+    { key: "vol", sym: "σ", name: "Volatility", min: 1, max: 120, step: 0.5, fmt: v => v.toFixed(1) + "%" },
+    { key: "r", sym: "r", name: "Risk-free rate", min: -2, max: 12, step: 0.05, fmt: v => v.toFixed(2) + "%" },
+    { key: "q", sym: "q", name: "Dividend yield", min: 0, max: 10, step: 0.05, fmt: v => v.toFixed(2) + "%" },
+  ];
+  const T = () => P.days / 365;
+  const args = S => [S ?? P.S, P.K, T(), P.r / 100, P.q / 100, P.vol / 100];
+
+  // ---------- build controls ----------
+  const slidersEl = document.getElementById("sliders");
+  params.forEach(p => {
+    const d = document.createElement("div");
+    d.className = "ctl";
+    d.innerHTML = `<div class="ctl-head"><label for="in-${p.key}"><i>${p.sym}</i>${p.name}</label><output id="out-${p.key}"></output></div>
+      <input type="range" id="in-${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${P[p.key]}">
+      <div class="limits"><span>${p.fmt(p.min).split(" ")[0]}</span><span>${p.fmt(p.max).split(" ")[0]}</span></div>`;
+    slidersEl.appendChild(d);
+    const input = d.querySelector("input");
+    input.addEventListener("input", () => { P[p.key] = +input.value; update(); });
+  });
+
+  const btnCall = document.getElementById("btn-call"), btnPut = document.getElementById("btn-put");
+  function setType(c) { isCall = c; btnCall.setAttribute("aria-pressed", c); btnPut.setAttribute("aria-pressed", !c); update(); }
+  btnCall.onclick = () => setType(true); btnPut.onclick = () => setType(false);
+
+  const MODES = [
+    { id: "value", label: "Value" }, { id: "delta", label: "Δ Delta" },
+    { id: "gamma", label: "Γ Gamma" }, { id: "vega", label: "ν Vega" }, { id: "theta", label: "Θ Theta" },
+  ];
+  const modesEl = document.getElementById("modes");
+  MODES.forEach(m => {
+    const b = document.createElement("button");
+    b.textContent = m.label; b.dataset.id = m.id;
+    b.setAttribute("aria-pressed", m.id === mode);
+    b.onclick = () => { mode = m.id; [...modesEl.children].forEach(x => x.setAttribute("aria-pressed", x.dataset.id === mode)); update(); };
+    modesEl.appendChild(b);
+  });
+
+  const GREEKS = [
+    { k: "delta", sym: "Δ", name: "Delta", unit: "per $1 spot", f: 4 },
+    { k: "gamma", sym: "Γ", name: "Gamma", unit: "Δ per $1", f: 4 },
+    { k: "vega", sym: "ν", name: "Vega", unit: "$ per vol pt", f: 4 },
+    { k: "theta", sym: "Θ", name: "Theta", unit: "$ per day", f: 4 },
+    { k: "rho", sym: "ρ", name: "Rho", unit: "$ per 1% r", f: 4 },
+  ];
+  const greeksEl = document.getElementById("greeks");
+  GREEKS.forEach(g => {
+    const d = document.createElement("div"); d.className = "g";
+    d.innerHTML = `<div class="label"><span class="sym">${g.sym}</span> ${g.name}</div><div class="val" id="g-${g.k}">—</div><div class="unit">${g.unit}</div>`;
+    greeksEl.appendChild(d);
+  });
+
+  const $ = id => document.getElementById(id);
+  const sgn = (v, f) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(f);
+
+  // ---------- chart ----------
+  const canvas = $("chart"), ctx = canvas.getContext("2d");
+  let hoverX = null;
+  const X0 = 20, X1 = 180;
+
+  function niceTicks(lo, hi, count) {
+    const span = hi - lo || 1;
+    const raw = span / count, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= count) || 10 * mag;
+    const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+    return { ticks: out, step };
+  }
+  const metric = (S, days) => {
+    const g = bs(S, P.K, days / 365, P.r / 100, P.q / 100, P.vol / 100, isCall);
+    return mode === "value" ? g.price : g[mode];
+  };
+  const payoff = S => Math.max(isCall ? S - P.K : P.K - S, 0);
+
+  function draw() {
+    const css = getComputedStyle(document.documentElement);
+    const C = k => css.getPropertyValue(k).trim();
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const pad = { l: 52, r: 14, t: 12, b: 30 };
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    const M = 240, xs = [], cur = [], half = [], pay = [];
+    for (let i = 0; i <= M; i++) {
+      const S = X0 + (X1 - X0) * i / M; xs.push(S);
+      cur.push(metric(S, P.days));
+      half.push(metric(S, Math.max(1, P.days / 2)));
+      if (mode === "value") pay.push(payoff(S));
+    }
+    let all = cur.concat(half, pay).filter(Number.isFinite);
+    let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+    if (mode === "value") hi = Math.min(hi, Math.max(...cur) * 1.15 + 1);
+    if (hi - lo < 1e-6) hi = lo + 1;
+    const m = (hi - lo) * 0.06; lo -= lo < 0 ? m : 0; hi += m;
+
+    const sx = S => pad.l + (S - X0) / (X1 - X0) * pw;
+    const sy = v => pad.t + (1 - (v - lo) / (hi - lo)) * ph;
+
+    ctx.font = `11px ${C("--font-data")}`; ctx.lineWidth = 1;
+    // grid + y ticks
+    const yt = niceTicks(lo, hi, 5);
+    const yDec = yt.step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(yt.step)));
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    yt.ticks.forEach(v => {
+      const y = Math.round(sy(v)) + 0.5;
+      ctx.strokeStyle = v === 0 ? C("--rule") : C("--grid"); ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+      ctx.fillStyle = C("--muted"); ctx.fillText(v.toFixed(yDec), pad.l - 8, y);
+    });
+    // x ticks
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    niceTicks(X0, X1, w < 480 ? 4 : 8).ticks.forEach(v => {
+      const x = Math.round(sx(v)) + 0.5;
+      ctx.strokeStyle = C("--grid"); ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+      ctx.fillStyle = C("--muted"); ctx.fillText(v, x, pad.t + ph + 8);
+    });
+
+    // strike marker
+    const kx = Math.round(sx(P.K)) + 0.5;
+    ctx.setLineDash([2, 4]); ctx.strokeStyle = C("--muted");
+    ctx.beginPath(); ctx.moveTo(kx, pad.t); ctx.lineTo(kx, pad.t + ph); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = C("--muted"); ctx.textAlign = "left"; ctx.fillText("K", kx + 4, pad.t + 2);
+
+    ctx.save(); ctx.beginPath(); ctx.rect(pad.l, pad.t, pw, ph); ctx.clip();
+    const line = (ys, color, width, dash) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []);
+      ctx.beginPath(); ys.forEach((v, i) => i ? ctx.lineTo(sx(xs[i]), sy(v)) : ctx.moveTo(sx(xs[i]), sy(v))); ctx.stroke(); ctx.setLineDash([]);
+    };
+    const accent = isCall ? C("--call") : C("--put");
+    if (mode === "value") line(pay, C("--ink"), 1.25, [5, 4]);
+    line(half, C("--ghost"), 1.5);
+    // area under current curve
+    ctx.globalAlpha = 0.08; ctx.fillStyle = accent; ctx.beginPath();
+    ctx.moveTo(sx(xs[0]), sy(Math.max(lo, 0)));
+    cur.forEach((v, i) => ctx.lineTo(sx(xs[i]), sy(v)));
+    ctx.lineTo(sx(xs[M]), sy(Math.max(lo, 0))); ctx.fill(); ctx.globalAlpha = 1;
+    line(cur, accent, 2.25);
+    ctx.restore();
+
+    // current spot marker
+    const vNow = metric(P.S, P.days);
+    const px = sx(P.S), py = sy(vNow);
+    ctx.strokeStyle = accent; ctx.lineWidth = 1; ctx.globalAlpha = 0.5;
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, pad.t + ph); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = C("--panel"); ctx.strokeStyle = accent; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // hover readout
+    if (hoverX != null && hoverX >= pad.l && hoverX <= pad.l + pw) {
+      const S = X0 + (hoverX - pad.l) / pw * (X1 - X0);
+      const v = metric(S, P.days);
+      ctx.strokeStyle = C("--muted"); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hoverX + 0.5, pad.t); ctx.lineTo(hoverX + 0.5, pad.t + ph); ctx.stroke();
+      ctx.fillStyle = C("--ink"); ctx.beginPath(); ctx.arc(hoverX, sy(v), 3.5, 0, Math.PI * 2); ctx.fill();
+      const txt = `S ${S.toFixed(2)}  ·  ${v.toFixed(mode === "gamma" ? 5 : 4)}`;
+      ctx.font = `12px ${C("--font-data")}`;
+      const tw = ctx.measureText(txt).width + 16;
+      let bx = hoverX + 10; if (bx + tw > w - pad.r) bx = hoverX - 10 - tw;
+      ctx.fillStyle = C("--panel"); ctx.strokeStyle = C("--rule");
+      ctx.fillRect(bx, pad.t + 6, tw, 24); ctx.strokeRect(bx + 0.5, pad.t + 6.5, tw - 1, 23);
+      ctx.fillStyle = C("--ink"); ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(txt, bx + 8, pad.t + 18);
+    }
+  }
+
+  const pos = e => { const r = canvas.getBoundingClientRect(); return e.clientX - r.left; };
+  canvas.addEventListener("pointermove", e => { hoverX = pos(e); draw(); });
+  canvas.addEventListener("pointerleave", () => { hoverX = null; draw(); });
+  new ResizeObserver(draw).observe(canvas);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // ---------- update ----------
+  function update() {
+    params.forEach(p => $("out-" + p.key).textContent = p.fmt(P[p.key]));
+    const g = bs(...args(), isCall);
+    const intr = payoff(P.S);
+    $("price-label").textContent = (isCall ? "Call" : "Put") + " value";
+    $("price").textContent = g.price.toFixed(4);
+    const mny = P.S / P.K;
+    const itm = isCall ? P.S > P.K : P.S < P.K;
+    $("moneyness").textContent = Math.abs(mny - 1) < 0.005 ? "ATM" : `${itm ? "ITM" : "OTM"} · S/K ${mny.toFixed(3)}`;
+    $("d1").textContent = g.d1.toFixed(4); $("d2").textContent = g.d2.toFixed(4);
+    $("intr").textContent = intr.toFixed(4); $("tv").textContent = (g.price - intr).toFixed(4);
+    const [S, K, t, r, q] = args();
+    const par = g.call - g.put - (S * Math.exp(-q * t) - K * Math.exp(-r * t));
+    $("parity").textContent = par.toExponential(1);
+    GREEKS.forEach(x => $("g-" + x.k).textContent = sgn(g[x.k], x.f));
+    const accent = isCall ? "var(--call)" : "var(--put)";
+    $("legend").innerHTML =
+      `<span style="--c:${accent}">${MODES.find(m => m.id === mode).label.replace(/^\S+ /, "")} at T = ${P.days}d</span>` +
+      `<span style="--c:var(--ghost)">at T = ${Math.max(1, Math.round(P.days / 2))}d</span>` +
+      (mode === "value" ? `<span class="dash" style="--c:var(--ink)">Payoff at expiry</span>` : "");
+    draw();
+  }
+
+  // ---------- Monte Carlo ----------
+  function randn(rng) {
+    let u = 0; while (u === 0) u = rng();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng());
+  }
+  function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  $("mc-run").onclick = () => {
+    const btn = $("mc-run"); btn.disabled = true; btn.textContent = "Simulating…";
+    setTimeout(() => {
+      const [S, K, t, r, q, v] = args();
+      const pairs = 100000, rng = mulberry32((Math.random() * 2 ** 32) >>> 0);
+      const drift = (r - q - 0.5 * v * v) * t, diff = v * Math.sqrt(t), disc = Math.exp(-r * t);
+      let sum = 0, sum2 = 0;
+      const t0 = performance.now();
+      for (let i = 0; i < pairs; i++) {
+        const z = randn(rng);
+        const a = S * Math.exp(drift + diff * z), b = S * Math.exp(drift - diff * z);
+        const pa = isCall ? Math.max(a - K, 0) : Math.max(K - a, 0);
+        const pb = isCall ? Math.max(b - K, 0) : Math.max(K - b, 0);
+        const y = 0.5 * (pa + pb) * disc; sum += y; sum2 += y * y;
+      }
+      const ms = performance.now() - t0;
+      const mean = sum / pairs, se = Math.sqrt((sum2 / pairs - mean * mean) / (pairs - 1));
+      const exact = bs(S, K, t, r, q, v, isCall).price, z = (mean - exact) / (se || 1e-12);
+      const inside = Math.abs(z) <= 1.96;
+      $("mc-out").innerHTML = `MC <b>${mean.toFixed(4)}</b> ± ${se.toFixed(4)} (SE) · 95% CI [${(mean - 1.96 * se).toFixed(4)}, ${(mean + 1.96 * se).toFixed(4)}] · closed form <b>${exact.toFixed(4)}</b> · z = ${z.toFixed(2)} · ${ms.toFixed(0)} ms` +
+        `<span class="pill${inside ? "" : " warn"}">${inside ? "Within CI" : "Outside CI"}</span>`;
+      btn.disabled = false; btn.textContent = "Run Monte Carlo check";
+    }, 20);
+  };
+
+  update();
+})();
+</script>
+</body>
+</html>
