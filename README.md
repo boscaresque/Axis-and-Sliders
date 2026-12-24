@@ -34,3 +34,17 @@ Open `index.html` in a browser, or embed it in your own page:
 Century Gothic is a system font (bundled with Windows and Microsoft Office), not a web font.
 The stack falls back to AppleGothic, URW Gothic, then the default sans-serif where it isn't installed.
 Colours are CSS custom properties (`--as-*`) in `axis-sliders.css` if you want to adjust the palette.
+
+## Black–Scholes Workbench
+
+`black-scholes.html` is a standalone European option pricer built on the same axis-and-sliders idea, with no dependencies beyond Google Fonts.
+
+- Sliders for spot, strike, expiry, volatility, risk-free rate and dividend yield, with a call/put toggle.
+- Closed-form price, d₁/d₂, intrinsic and time value, and a put-call parity residual as a sanity check.
+- Live Greeks: delta, gamma, vega (per vol point), theta (per calendar day) and rho (per 1% rate).
+- A canvas chart of value or any Greek across spot, at the current expiry and at half the time remaining, with the payoff at expiry and a hover readout.
+- A Monte Carlo cross-check: 200,000 antithetic GBM paths with a seeded PRNG, reporting the standard error, a 95% confidence interval and the z-score against the closed form.
+
+The normal CDF uses the Abramowitz & Stegun 7.1.26 approximation for erf (|error| < 1.5e-7). For S = K = 100, T = 1, r = 5%, σ = 20%, q = 0 the call prices at 10.4506, matching the textbook value.
+
+Open `black-scholes.html` in a browser to use it.
